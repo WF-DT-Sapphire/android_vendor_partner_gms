@@ -1,55 +1,72 @@
-# microG Mobile Services
+# partner_gms para sapphire (LineageOS 23.2)
 
-***Note to maintainers:***
-When updating to a new vesion of microG the following files must be updated
-- `.microg_release`
-- `FakeStore/.version_code`
-- `GmsCore/.version_code`
-)
+Fork de `lineageos4microg/android_vendor_partner_gms` mantido pela WF-DT-Sapphire para o Xiaomi Redmi Note 13 4G (`sapphire`, SM6225).
+Este README substitui o texto generico do upstream e documenta como o microG esta integrado nesta ROM.
 
+## Estado atual
 
-This is a collection of FOSS APKs, coupled with the respective Makefiles for an
-easy integration in the Android build system.
+| Item | Valor |
+|---|---|
+| Branch | `microg` |
+| Commit atual | `019dfd7` |
+| Release microG | `v0.3.18.252432` |
+| GmsCore | `252432036` |
+| FakeStore | `84022636` |
+| GsfProxy | `v0.1.0` |
+| F-Droid | removido de proposito |
+| Assinatura | `PRESIGNED` (APKs oficiais, nao re-assinados pelo build) |
 
-To include them in your build, add a repo manifest file to include this repository as `vendor/partner_gms` and set
-`WITH_GMS` to `true` when building.
+## Como esta integrado
 
-Example manifest:
+- O manifest `WF-DT-Sapphire/local_manifests_sapphire@sapphire16` ja inclui:
 
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<manifest>
-    <project path="vendor/partner_gms" name="lineageos4microg/android_vendor_partner_gms" remote="github" revision="master" />
-</manifest>
+<project path="vendor/partner_gms" name="android_vendor_partner_gms"
+         remote="WF-DT-Sapphire" revision="microg" />
 ```
 
-Note 1. You do not need to set `CUSTOM_PACKAGES` for the packages to be included when building with [our Docker engine](https://github.com/lineageos4microg/docker-lineage-cicd). LineageOS did not make those changes in the 17.1 branch, so to make a 17.1 build, you will need to apply the changes to `AndroidManifest.xml` and `strings.xml` from [the Android Q LOS 17.1 branch-specific patch](https://github.com/lineageos4microg/docker-lineage-cicd/blob/35b7190bda4f2988845f09e028d266a23fd8b559/src/signature_spoofing_patches/android_frameworks_base-Q.patch). You do not need to apply the other changes in that patch. (See [this issue, and all it's comments](https://github.com/lineageos4microg/android_vendor_partner_gms/issues/42#issuecomment-2674105896) for more information about this)
+- A DT define `WITH_GMS := true` em `lineage_sapphire.mk`.
+- O patcher da DT (`patches/functions/002_version_mk.sh`) adiciona o sufixo `-MicroG` a `LINEAGE_VERSION_SUFFIX` quando `WITH_GMS=true`.
+- `products/gms.mk` inclui `GmsCore`, `GsfProxy` e `FakeStore`. Existem tambem variantes `gms_minimal`, `gms_go`, `gms_go_2gb`, `gms_eea_v2_type4c`, `gms_64bit_only` e `fi`, todas incluindo `gms.mk`.
+- Os APKs nao sao versionados. `vendorsetup.sh` baixa e valida os tres componentes durante `source build/envsetup.sh`.
 
-Note 2. LineageOS now support ***restricted*** signature spoofing, in 18.1 and later branches, so it is no longer neccessary to patch their sources, unless you want ***unrestricted*** signature spoofing
-~~For the microG packages to work, signature spoofing must be enabled, by patching the LineageOS sources before building.~~
-- ~~If you are building with [our Docker engine](https://github.com/lineageos4microg/docker-lineage-cicd), this is done automatically according to the values of the `SIGNATURE_SPOOFING` variable - see [here](https://github.com/lineageos4microg/docker-lineage-cicd#signature-spoofing). By default, this variable is set to `restricted`, allowing only system apps (those built-in to the ROM) to 'spoof' the signature of another app.~~
-- ~~If you are building manually, you can download and include the patches from [here](https://github.com/lineageos4microg/docker-lineage-cicd/tree/master/src/signature_spoofing_patches). If you follow the [microG patching instructions](https://github.com/microg/GmsCore/wiki/Signature-Spoofing), you ROM will allow _**any**_ app, not only system apps, to spoof app signatures. To apply only 'restricted' signature spoofing, you should do something similar to what the  Docker engine `build.sh` does in [this code](https://github.com/lineageos4microg/docker-lineage-cicd/blob/c77eabe036a1620499a8c087b732e039e0734656/src/build.sh#L229C1-L231C1).~~
+## Download e verificacao de assinatura
 
-Note 3. If you encounter problems related to APK / app signing when using these components you may need to add the following line in the Android.mk for the component in question:
+Os APKs vem dos releases oficiais do microG. O `vendorsetup.sh` espera o fingerprint:
+
 ```
-LOCAL_REPLACE_PREBUILT_APK_INSTALLED := $(LOCAL_PATH)/$(LOCAL_MODULE).apk
+9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165
 ```
-Such problems can occur when
 
-    the app / APK is resigned with your keys; (this should not happen if the line LOCAL_CERTIFICATE := PRESIGNED is included in the app makefile)
-    app / APK signatures are 'stripped` during the during the deodexing phase of the build. For some apps the deodexed app ends up unsigned, and so will not run.
+A verificacao usa o `apksigner.jar` do proprio tree, executado com o JDK 11 tambem do tree (commit `019dfd7`). Se o jar exigir Java mais novo que o do host, o script usa `prebuilts/jdk/jdk11/linux-x86/bin/java`. O exit status do apksigner e ignorado porque versoes novas imprimem os certificados e retornam 1; a comparacao do digest e a validacao real.
 
-The symptoms of the problem as some apps from this repo (e.g. FakeStore and GmsCore) missing completely from your launcher and acting like they're not installed.
+Se um APK ja existir, ele **nao** e re-baixado, mesmo que esteja desatualizado. Apague `GmsCore/GmsCore.apk`, `FakeStore/FakeStore.apk` ou `GsfProxy/GsfProxy.apk` e rode `source build/envsetup.sh` de novo para forcar o download.
 
-(Some background to this issue can be found [here](https://github.com/lineageos4microg/android_vendor_partner_gms/issues/30) and [here](https://gitlab.com/iode/os/public/lineage/vendor_extra/-/issues/4))
+## Signature spoofing
 
----------------
+O README original observa que o LineageOS 18.1+ suporta signature spoofing **restrito**, entao patchar a fonte so seria necessario para spoofing **irrestrito**. A DT desta ROM aplica justamente o irrestrito: `patches/functions/001_signature_spoofing.sh` remove o bloco `if (!isDebuggable())` de `frameworks/base/services/core/java/com/android/server/pm/ComputerEngine.java`.
 
-The included APKs are:
- * microG packages (binaries sourced from [here](https://github.com/microg/GmsCore/releases))
-   * GmsCore: the main component of microG, a FOSS reimplementation of the Google Play Services (requires FakeStore - and GsfProxy and for older versions - for full functionality)
-   * FakeStore: an empty package that mocks the existence of the Google Play Store
-   * GsfProxy: From [here](https://github.com/microg/GsfProxy/releases)a GmsCore proxy for legacy GCM compatibility
- 
-These are official unmodified prebuilt binaries, signed by the
-corresponding developers.
+Isso permite que qualquer app, nao apenas apps do sistema, falsifique assinaturas. O microG nao exige esse modo. Se você quiser apenas o modo restrito, remova essa funcao da cadeia em `vendorsetup.sh` e recompile `frameworks/base` sem o patch.
+
+## Relacao com o upstream
+
+Esta fork **nao acompanha** o `master` do upstream. E um import unico de 21/11/2026 (`f52bd6a`, *Initial import (sem F-Droid)*). O upstream seguiu evoluindo em 24/11 e 04/12 com:
+
+- `76bc2c4` — usar o JDK da arvore para o apksigner
+- `4be9aa0` — ignorar o exit status do apksigner
+- `b910713` — F-Droid 2.0.3, `additional_repos.xml/json` e outros produtos
+
+Os dois primeiros foram portados aqui no commit `019dfd7`. O F-Droid e os repos adicionais foram deixados de fora de proposito. Nao faca merge cego com o `master` do upstream, porque isso reintroduziria esses componentes.
+
+## Atualizando o microG
+
+1. Atualize `.microg_release` e os arquivos `.version_code` de `GmsCore`, `FakeStore` e `GsfProxy`.
+2. Apague os APKs ja baixados nas tres pastas.
+3. Rode `repo sync` e `source build/envsetup.sh` para baixar e validar os novos APKs.
+4. Confira o fingerprint reportado pelo `apksigner` antes de compilar.
+
+## Problemas comuns
+
+- **App nao aparece no launcher**: pode ser APK re-assinado ou sem assinatura depois de deodex. Veja a nota original do upstream sobre `LOCAL_REPLACE_PREBUILT_APK_INSTALLED` na documentacao do projeto.
+- **Falha de signature mismatch**: apague o APK, verifique conectividade e se o release mantem o nome esperado, e rode `source build/envsetup.sh` de novo.
+- **F-Droid nao instala**: nao faz parte desta fork. E uma decisao de mantenedor, nao um bug.
